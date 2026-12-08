@@ -14,9 +14,9 @@ from financial_app.domain.transactions import Transaction
 from financial_app.persistence.accounts import list_accounts
 from financial_app.persistence.instruments import list_instruments
 from financial_app.sources.transaction_saving import since_deleted
+from financial_app.ui.describer import Describer
 from financial_app.ui.dialogs import movable_dialog
 from financial_app.ui.save_warnings import deposits_total
-from financial_app.ui.xtb_import import Describer
 
 # Restores the deleted Transaction, first deleting the Transactions with these ids (covering Deposits)
 Restore = Callable[[Sequence[int]], None]

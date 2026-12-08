@@ -11,6 +11,7 @@ import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import openpyxl
@@ -18,11 +19,20 @@ from sqlalchemy import Engine
 
 from financial_app.domain.accounts import Account, AccountType
 from financial_app.domain.currencies import MissingNbpRateError, NbpRate
-from financial_app.domain.formatting import format_date
+from financial_app.domain.formatting import format_date, format_exact, format_pln, format_quantity
 from financial_app.domain.instruments import Instrument
 from financial_app.domain.quantity_corrections import Fix, Shortfall, quantity_shortfalls
 from financial_app.domain.reconciliation import Choice, Reconciliation, item_key, reconcile
-from financial_app.domain.transactions import PLN, TransactionDraft, TransactionError, covering_deposits
+from financial_app.domain.transaction_form import FormPrefill
+from financial_app.domain.transactions import (
+    GROSZ,
+    PLN,
+    Origin,
+    TransactionDraft,
+    TransactionError,
+    TransactionType,
+    covering_deposits,
+)
 from financial_app.domain.xtb_import import (
     SHEET_NAME,
     EntryContext,
@@ -84,6 +94,25 @@ class Problem:
 
 
 @dataclass(frozen=True)
+class ByHand:
+    """An entry the import cannot turn into a Transaction itself: an unsupported operation, or a Dividend or interest
+    such as one of a foreign-currency Instrument. It never blocks applying; the user enters it in the transaction
+    dialog opened with ``prefill``, skips it (``Choice.MINE``) or leaves it for the next import."""
+
+    entry: XtbEntry
+    message: str
+    prefill: FormPrefill
+
+    @property
+    def key(self) -> str:
+        return self.entry.external_id
+
+    def link(self, draft: TransactionDraft) -> TransactionDraft:
+        """The Transaction entered for it, marked as this XTB operation, so no import offers either again."""
+        return replace(draft, origin=Origin.BROKER, external_id=self.key)
+
+
+@dataclass(frozen=True)
 class XtbPreview:
     statements: list[XtbStatement]
     # Each XTB account number's Account, chosen, remembered or suggested; None when it is left out
@@ -92,7 +121,7 @@ class XtbPreview:
     # Tickers with no Instrument, with the instrument name XTB gives
     unmatched_tickers: dict[str, str]
     problems: list[Problem]
-    unsupported: list[XtbEntry]
+    by_hand: list[ByHand]
     handled: int
     reconciliation: Reconciliation
     choices: Mapping[str, Choice]
@@ -140,12 +169,14 @@ class XtbPreview:
                 actions.append(DeleteMine(transaction.id))
             else:
                 actions.append(KeepMine(transaction.id))
+        actions.extend(SkipBroker(item.key) for item in self.by_hand if self.choice(item.key) is Choice.MINE)
         return actions
 
 
 def read_statements(path: Path) -> list[XtbStatement]:
-    """The statements in an XLSX file, or in every XLSX file of a folder; raises XtbError if one cannot be read."""
-    files = sorted(path.glob("*.xlsx")) if path.is_dir() else [path]
+    """The statements in an XLSX file, or in every XLSX file of a folder, else of its subfolders (XTB's ZIP unpacks
+    into a folder within a folder); raises XtbError if one cannot be read."""
+    files = (sorted(path.glob("*.xlsx")) or sorted(path.glob("*/*.xlsx"))) if path.is_dir() else [path]
     if not files:
         raise XtbError(f"W folderze {path.name} nie ma plików .xlsx.")
     statements = [_read(file) for file in files]
@@ -192,7 +223,6 @@ def preview_xtb(
     every = xtb_entries(included)
     entries = [left for entry in every if (left := unresolved(entry, handled)) is not None]
     done = len(every) - len(entries)
-    unsupported = [entry for entry in entries if entry.kind is EntryKind.UNSUPPORTED]
 
     tickers = {entry.ticker: entry.name for entry in entries if entry.needs_instrument}
     resolved = {ticker: _instrument_for(engine, ticker, instruments, decisions) for ticker in tickers}
@@ -200,19 +230,27 @@ def preview_xtb(
 
     drafts: list[TransactionDraft] = []
     problems = []
+    by_hand = []
     nbp_cache: dict[tuple[str, date], NbpRate | MissingNbpRateError] = {}
     for entry in entries:
-        if entry.kind is EntryKind.UNSUPPORTED or (entry.needs_instrument and resolved[entry.ticker] is None):
+        if entry.needs_instrument and resolved[entry.ticker] is None:
             continue
         account = accounts[mapped[entry.account]]
+        if entry.kind is EntryKind.UNSUPPORTED:
+            by_hand.append(_unsupported_by_hand(entry, account.id))
+            continue
         instrument = resolved.get(entry.ticker) if entry.needs_instrument else None
+        nbp_rate = None
         try:
             nbp_rate = _nbp(rates, instrument, entry.day, nbp_cache)
             target = mapped.get(entry.target) if entry.target else None
             context = EntryContext(account.id, target, instrument, nbp_rate, account.fx_conversion_fee_percent)
             drafts.append(xtb_draft(entry, context))
         except TransactionError as error:
-            problems.append(Problem(entry, str(error)))
+            if entry.kind in (EntryKind.DIVIDEND, EntryKind.INTEREST):
+                by_hand.append(_dividend_by_hand(entry, account.id, instrument, nbp_rate))
+            else:
+                problems.append(Problem(entry, str(error)))
 
     ranges = {mapped[s.account]: (s.first_day, s.last_day) for s in included}
     reconciliation = reconcile(drafts, unreconciled_transactions(engine, ranges), incoming_transfers(engine, ranges))
@@ -222,7 +260,7 @@ def preview_xtb(
         unmatched_accounts,
         unmatched_tickers,
         problems,
-        unsupported,
+        by_hand,
         done,
         reconciliation,
         dict(decisions.choices),
@@ -259,6 +297,44 @@ def apply_xtb(
     for ticker, instrument_id in decisions.instruments.items():
         save_setting(engine, XTB_TICKER + ticker, str(instrument_id))
     return preview
+
+
+def _unsupported_by_hand(entry: XtbEntry, account_id: int) -> ByHand:
+    kind = entry.suggested or TransactionType.COST
+    amount = format_exact(entry.amount)
+    prefill = FormPrefill(account_id, kind, entry.day, amount=amount, gross=amount if kind.is_dividend else "")
+    return ByHand(entry, f"{entry.note}, {format_pln(entry.amount)}", prefill)
+
+
+def _dividend_by_hand(
+    entry: XtbEntry, account_id: int, instrument: Instrument | None, nbp_rate: NbpRate | None
+) -> ByHand:
+    """A Dividend or interest with the amounts XTB gives. XTB gives only the PLN of a foreign-currency one, so its gross
+    amount and tax are estimated at the NBP Rate, for the user to check; without the rate they are left to type."""
+    what = f"Dywidenda z {entry.ticker}" if entry.kind is EntryKind.DIVIDEND else entry.note
+    message = f"{what}: {format_pln(entry.amount)} brutto, {format_pln(entry.withholding_tax)} podatku"
+    if entry.details:
+        message += f" ({entry.details})"
+    prefill = FormPrefill(
+        account_id,
+        TransactionType.DIVIDEND,
+        entry.day,
+        instrument_id=None if instrument is None else instrument.id,
+        comment=entry.note,
+    )
+    if instrument is None or instrument.quote_currency == PLN:
+        gross, tax = format_exact(entry.amount), format_exact(entry.withholding_tax)
+        return ByHand(entry, message, replace(prefill, gross=gross, withholding_tax=tax))
+    credited = entry.amount - entry.withholding_tax
+    prefill = replace(prefill, charged=format_exact(credited))
+    if nbp_rate is not None:
+        foreign = (entry.amount / nbp_rate.rate).quantize(GROSZ)
+        foreign_tax = (entry.withholding_tax / nbp_rate.rate).quantize(GROSZ)
+        prefill = replace(prefill, gross=format_exact(foreign), withholding_tax=format_exact(foreign_tax))
+        if foreign > foreign_tax and credited > 0:
+            rate = (credited / (foreign - foreign_tax)).quantize(Decimal("0.000001"))
+            prefill = replace(prefill, fx_rate=format_quantity(rate))
+    return ByHand(entry, message, prefill)
 
 
 def _account_currency(workbook: openpyxl.Workbook) -> str:

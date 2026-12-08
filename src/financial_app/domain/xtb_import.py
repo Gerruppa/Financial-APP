@@ -10,7 +10,8 @@ its account and tickers.
 - "Free funds interest" is interest, its "Free funds interest tax" of the same month the tax withheld from it.
 - A transfer between two XTB accounts (e.g. into the IKE, "Transfer out/in operation") is a Cash Transfer when both
   statements are imported, else a Withdrawal from the one or a Deposit into the other.
-- Anything else is listed as not supported, to be entered by hand.
+- Anything else is listed as not supported, to be entered by hand, as is a Dividend of a foreign-currency Instrument,
+  of which XTB gives only the PLN.
 """
 
 import re
@@ -138,7 +139,8 @@ class EntryKind(StrEnum):
 class XtbEntry:
     """What one or more cash rows of an XTB ``account`` make: ``amount`` is the PLN that moved, always positive (a
     Buy's price paid, a Sell's proceeds, interest's or a Dividend's gross amount, its tax in ``withholding_tax``).
-    A transfer names the receiving account in ``target``; an unsupported row says what it is in ``note``."""
+    A transfer names the receiving account in ``target``; an unsupported row says what it is in ``note`` and the type to
+    start entering it by hand with in ``suggested``. ``details`` is XTB's own comment of a Dividend."""
 
     account: str
     kind: EntryKind
@@ -152,6 +154,8 @@ class XtbEntry:
     withholding_tax: Decimal = Decimal(0)
     target: str | None = None
     note: str = ""
+    suggested: TransactionType | None = None
+    details: str = ""
 
     @property
     def day(self) -> date:
@@ -299,7 +303,16 @@ def _unsupported(statement: XtbStatement, operation: CashOperation, reason: str)
         ticker=operation.ticker,
         name=operation.instrument,
         note=f"{operation.kind} ({operation.comment}): {reason}",
+        suggested=_suggested_type(operation),
     )
+
+
+def _suggested_type(operation: CashOperation) -> TransactionType:
+    """A trade XTB's comment does not explain is a Buy or Sell, other money paid a Cost, received interest."""
+    paid = operation.amount < 0
+    if operation.kind.casefold().startswith("stock"):
+        return TransactionType.BUY if paid else TransactionType.SELL
+    return TransactionType.COST if paid else TransactionType.DIVIDEND
 
 
 def _trade(statement: XtbStatement, parts: Sequence[CashOperation]) -> XtbEntry:
@@ -362,6 +375,7 @@ def _dividends(statement: XtbStatement, rows: Mapping[tuple[str, date], list[Cas
             sum((operation.amount for operation in paid), Decimal(0)),
             ticker=ticker,
             name=paid[0].instrument,
+            details=paid[0].comment,
             withholding_tax=-sum((operation.amount for operation in taxes), Decimal(0)),
         )
 

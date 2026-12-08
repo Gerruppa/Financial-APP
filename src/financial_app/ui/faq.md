@@ -154,19 +154,20 @@ Gdy przychodzi termin, aplikacja nie zapisuje transakcji sama: na górze zakład
 Przejdź do: /ustawienia
 
 1. W xStation otwórz historię konta i wyeksportuj zestawienie do pliku .xlsx (dla kilku rachunków możesz zapisać pliki w jednym folderze).
-2. W **Ustawieniach**, w zakładce **Import**, w karcie **Import z XTB i uzgadnianie** kliknij **Otwórz kreator importu XTB**. Okno prowadzi krok po kroku: wpisz ścieżkę pliku albo folderu i kliknij **Wczytaj**.
+2. W **Transakcjach** kliknij **Importuj** → **Z XTB** (albo w **Ustawieniach**, w zakładce **Import**, **Otwórz kreator importu XTB**). Okno prowadzi krok po kroku: kliknij **Wybierz folder** albo **Wybierz plik** i wskaż zestawienia.
 3. Dopasuj rachunki XTB do kont w aplikacji i tickery do instrumentów (brakujący instrument utworzysz od razu).
 4. Zdecyduj o różnicach, potem o operacjach tylko w XTB i transakcjach tylko w aplikacji; każdy krok wyjaśnia, co oznacza wybór.
-5. Sprawdź uzupełnienia: jeśli zestawienie nie ma wcześniejszych wpłat i gotówka spadłaby poniżej zera, okno proponuje wpłaty uzupełniające (do odznaczenia). Na końcu kliknij **Zastosuj** i przeczytaj wskazówki do ręcznych poprawek.
+5. Operacje **Do wpisania ręcznie**, np. dywidendy z instrumentów w walucie obcej, dodaj przyciskiem **Dodaj ręcznie** (okno transakcji jest już wypełnione, sprawdź tylko kwoty w walucie) albo wybierz **Pomiń**. Nie blokują zapisu pozostałych.
+6. Sprawdź uzupełnienia: jeśli zestawienie nie ma wcześniejszych wpłat i gotówka spadłaby poniżej zera, okno proponuje wpłaty uzupełniające (do odznaczenia). Na końcu kliknij **Zastosuj** i przeczytaj wskazówki do ręcznych poprawek.
 
-**Uzgadnianie** porównuje transakcje z XTB z tymi, które już wpisałeś: pokazuje te, które się różnią, te tylko w XTB i te tylko w aplikacji. Domyślnie obowiązuje wersja XTB (**Wszędzie wersja XTB**), a przy każdej pozycji możesz wybrać inaczej. Nic nie jest zapisywane przed kliknięciem **Zastosuj**. Ponowny import tego samego zestawienia nie dubluje transakcji.
+**Uzgadnianie** porównuje transakcje z XTB z tymi, które już wpisałeś: pokazuje te, które się różnią, te tylko w XTB i te tylko w aplikacji. Domyślnie obowiązuje wersja XTB (**Wszędzie wersja XTB**), a przy każdej pozycji możesz wybrać inaczej. Nic nie jest zapisywane przed kliknięciem **Zastosuj**, poza operacjami, które sam dodasz przez **Dodaj ręcznie**. Ponowny import tego samego zestawienia nie dubluje transakcji.
 
 ## Jak zaimportować transakcje z Binance albo OKX? {#import-krypto}
 Przejdź do: /ustawienia
 
 1. **Binance:** w Binance wyeksportuj **Historię transakcji** (Transaction History) do pliku .csv. **OKX:** wyeksportuj **Historię zleceń** (Order History); wskaż cały folder eksportu razem z plikiem **Trade Details**: Historia zleceń zaokrągla ilości do 4 miejsc po przecinku, a dokładne ilości (do 8 miejsc) aplikacja bierze z Trade Details. Bez tego pliku sprzedaż może wyjść większa niż to, co masz na koncie. Dołóż do folderu też **Funding History** (Wallet Bill History): zawiera zakupy spoza zleceń Spot oraz wpłaty i wypłaty monet, a bez wpłat sprzedaż monet przywiezionych z portfela nie ma pokrycia. Funding History ma czas w UTC+8, a Historia zleceń jest traktowana jako UTC.
 2. Przed importem dodaj w **Ustawieniach** → **Instrumenty** instrument kryptowaluty w **USD** z **Symbolem Yahoo** „BTC-USD” (patrz pytanie o zakup kryptowaluty w sekcji **Transakcje**). Aplikacja rozpozna go po symbolu; inaczej wybierzesz go albo utworzysz w karcie.
-3. W **Ustawieniach**, w zakładce **Import**, w karcie **Import z giełdy kryptowalut**, wpisz ścieżkę pliku albo folderu i kliknij **Wczytaj**.
+3. W **Transakcjach** kliknij **Importuj** → **Z giełdy kryptowalut** (albo otwórz kreator w **Ustawieniach**, w zakładce **Import**), a w kroku 2 kliknij **Wybierz folder** albo **Wybierz plik**.
 4. Wybierz **konto** dla giełdy (np. „Binance”; możesz utworzyć je od razu) i instrument dla każdej monety. Jeśli plik ma wypłaty, wybierz też **konto portfela**.
 5. Sprawdź listę transakcji i kliknij **Zastosuj**. Nic nie jest zapisywane wcześniej, a zapis jest „wszystko albo nic”.
 

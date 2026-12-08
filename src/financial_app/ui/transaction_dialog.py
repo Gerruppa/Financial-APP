@@ -57,6 +57,7 @@ from financial_app.sources.transaction_saving import (
     save_transaction,
 )
 from financial_app.ui.bond_guide import open_bond_guide
+from financial_app.ui.describer import Describer
 from financial_app.ui.dialogs import movable_dialog
 from financial_app.ui.limits_guide import open_limits_guide
 from financial_app.ui.multi_asset import open_split_dialog
@@ -65,7 +66,6 @@ from financial_app.ui.recurring_rules import open_rule_dialog
 from financial_app.ui.restore_dialog import undo_delete
 from financial_app.ui.save_warnings import show_warnings
 from financial_app.ui.undo import offer_undo
-from financial_app.ui.xtb_import import Describer
 
 
 def open_transaction_dialog(

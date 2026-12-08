@@ -5,7 +5,8 @@ export, pointing at a file or a folder of them, matching each XTB account to an 
 Instrument, then the Reconciliation one category at a time (the pairs that differ, the XTB-only and the entered-only
 Transactions), each resolved as XTB has it by default, as XTB is the source of truth for its Accounts; the quantity
 corrections and the Deposits proposed where the result would take an Account's cash below zero; and the preview,
-applied all at once, with hints for correcting it by hand. Nothing is saved until "Zastosuj".
+applied all at once, with hints for correcting it by hand. Nothing is saved until "Zastosuj", except an operation the
+import cannot read (``ByHand``), which the user enters in the transaction dialog from here.
 """
 
 from collections.abc import Callable, Sequence
@@ -17,7 +18,7 @@ from nicegui import ui
 from sqlalchemy import Engine
 
 from financial_app.domain.accounts import Account
-from financial_app.domain.formatting import format_count, format_date, format_pln, format_quantity
+from financial_app.domain.formatting import format_count, format_date
 from financial_app.domain.instruments import Instrument
 from financial_app.domain.quantity_corrections import CORRECTION_COMMENT, Fix
 from financial_app.domain.reconciliation import Choice, Pair, item_key
@@ -25,12 +26,23 @@ from financial_app.domain.transactions import COVERING_COMMENT, TransactionDraft
 from financial_app.domain.xtb_import import XtbStatement, yahoo_symbol
 from financial_app.persistence.accounts import list_accounts
 from financial_app.persistence.instruments import list_instruments
-from financial_app.sources.spreadsheet import NbpLookup
+from financial_app.sources.nbp import NbpRates
 from financial_app.sources.transaction_saving import checked_save
-from financial_app.sources.xtb import LEFT_OUT, XtbDecisions, XtbPreview, apply_xtb, preview_xtb, read_statements
+from financial_app.sources.xtb import (
+    LEFT_OUT,
+    ByHand,
+    XtbDecisions,
+    XtbPreview,
+    apply_xtb,
+    preview_xtb,
+    read_statements,
+)
 from financial_app.ui.accounts import open_account_dialog
+from financial_app.ui.describer import Describer
+from financial_app.ui.file_picker import pick_buttons
 from financial_app.ui.quantity_corrections import HINT, correction_choices, corrections_total
 from financial_app.ui.save_warnings import deposit_choices, deposits_total, show_warnings
+from financial_app.ui.transaction_dialog import open_transaction_dialog
 from financial_app.ui.wizard import Wizard, WizardStep
 
 NEW = "new"
@@ -86,9 +98,8 @@ HINTS = (
     "albo kwotę, jeśli wiesz, kiedy i ile wpłacałeś przed okresem zestawienia.",
     f"Zakupy dodane jako poprawka ilości mają komentarz „{CORRECTION_COMMENT}”. Jeśli znajdziesz brakujący zakup, "
     "usuń poprawkę i wpisz go.",
-    "Dywidend z instrumentów w walucie obcej import nie czyta: taka dywidenda blokuje „Zastosuj” całego zestawienia. "
-    "Pomiń wtedy ten rachunek w kroku 3 („Nie importuj”) i wpisz jego transakcje ręcznie w Transakcjach.",
-    "Operacje z listy nieobsługiwanych dodaj ręcznie przyciskiem + w Transakcjach.",
+    "Operacje do wpisania ręcznie (np. dywidendy z instrumentów w walucie obcej) nie blokują „Zastosuj”. "
+    "„Dodaj ręcznie” otwiera wypełnione okno transakcji, a nierozstrzygnięte wrócą przy następnym imporcie.",
     "Na koniec porównaj w Portfelu liczbę akcji i gotówkę na każdym koncie XTB z otwartymi pozycjami i saldem "
     "w xStation.",
 )
@@ -106,7 +117,7 @@ class XtbImportSection:
     """
 
     engine: Engine
-    rates: NbpLookup
+    rates: NbpRates
     open_instrument: OpenInstrument
     on_saved: Callable[[], None] | None = None
     on_account_added: Callable[[], object] | None = None
@@ -124,8 +135,7 @@ class XtbImportSection:
     done: bool = False
 
     def build(self) -> None:
-        self.card = ui.card().classes("w-full max-w-4xl")
-        with self.card:
+        with ui.card().classes("w-full max-w-4xl"):
             ui.label("Import z XTB i uzgadnianie").classes("text-xl font-bold")
             ui.label(
                 "Zestawienia z xStation: okno poprowadzi Cię krok po kroku, od eksportu po uzgodnienie z transakcjami "
@@ -134,7 +144,13 @@ class XtbImportSection:
             ui.button("Otwórz kreator importu XTB", icon="upload_file", on_click=self.open).props("no-caps").mark(
                 "xtb-open"
             )
-            # Opened from the card, which outlives it; each step in the order of STEPS
+        self.build_window()
+
+    def build_window(self) -> None:
+        """The window alone, for a page with its own button; in an element never redrawn, which its dialogs need."""
+        self.box = ui.element().classes("hidden")
+        with self.box:
+            # Each step in the order of STEPS
             bodies = (
                 self._instructions,
                 self._choose_files,
@@ -215,6 +231,7 @@ class XtbImportSection:
 
     def _choose_files(self) -> bool:
         ui.label("Wskaż zestawienie XTB (.xlsx) albo folder z zestawieniami kilku rachunków.").classes("text-sm")
+        pick_buttons("xtb", self.load, ("Zestawienia XTB (*.xlsx)",), self.path)
         path = ui.input("Plik albo folder z zestawieniami XTB", value=self.path).classes("w-full").mark("xtb-path")
         ui.button("Wczytaj", icon="visibility", on_click=lambda: self.load(path.value)).props("no-caps").mark(
             "xtb-load"
@@ -284,14 +301,7 @@ class XtbImportSection:
             ui.label("Nic do dodania.").classes("k-muted").mark("xtb-no-broker-only")
         for draft in result.broker_only:
             self._item(preview, draft, BROKER_ONLY_OPTIONS, [describe(draft)])
-        if preview.unsupported:
-            with (
-                ui.expansion(f"Nieobsługiwane operacje XTB, do wpisania ręcznie ({len(preview.unsupported)})")
-                .classes("w-full")
-                .mark("xtb-unsupported")
-            ):
-                for entry in preview.unsupported:
-                    ui.label(f"{format_date(entry.day)}: {entry.note}").classes("text-sm")
+        self._by_hand(preview)
         return True
 
     def _mine_only(self) -> bool:
@@ -341,6 +351,7 @@ class XtbImportSection:
         if not self._matched(preview):
             return False
         self._problems(preview)
+        self._by_hand(preview)
         self._plan(preview)
         if deposits := preview.kept_deposits():
             ui.label(f"Uzupełnienia: {deposits_total(deposits)}.").mark("xtb-deposits-summary")
@@ -367,6 +378,39 @@ class XtbImportSection:
             ui.label(f"{format_date(problem.entry.day)}: {problem.message}").classes("text-negative").mark(
                 "xtb-problem"
             )
+
+    def _by_hand(self, preview: XtbPreview) -> None:
+        """The operations the import cannot read, each to enter in the transaction dialog, filled in, or to skip."""
+        if not preview.by_hand:
+            return
+        with ui.column().classes("w-full gap-0").mark("xtb-by-hand"):
+            ui.label(f"Do wpisania ręcznie ({len(preview.by_hand)})").classes("font-bold")
+            ui.label(
+                "Nie blokują „Zastosuj”. „Dodaj ręcznie” otwiera wypełnione okno i zapisuje od razu; kwoty w walucie "
+                "obcej są oszacowane po kursie NBP, więc je sprawdź. „Pomiń” wybierz, jeśli operacja jest już "
+                "w Transakcjach: po „Zastosuj” nie wróci."
+            ).classes("text-sm")
+            for item in preview.by_hand:
+                skipped = preview.choice(item.key) is Choice.MINE
+                with ui.row().classes("w-full items-center no-wrap border-b py-1"):
+                    ui.label(f"{format_date(item.entry.day)}: {item.message}").classes("text-sm grow")
+                    if not skipped:
+                        ui.button("Dodaj ręcznie", icon="add", on_click=lambda i=item: self._enter(i)).props(
+                            "no-caps dense"
+                        ).classes("shrink-0 px-2").mark(f"xtb-enter-{item.key}")
+                    ui.button(
+                        "Cofnij pominięcie" if skipped else "Pomiń",
+                        on_click=lambda k=item.key, s=skipped: self._choose(k, Choice.BROKER if s else Choice.MINE),
+                    ).props("flat no-caps dense").classes("shrink-0 px-2").mark(f"xtb-skip-{item.key}")
+
+    def _enter(self, item: ByHand) -> None:
+        with self.box:
+            open_transaction_dialog(self.engine, self.rates, self._entered, start_with=item.prefill, link=item.link)
+
+    def _entered(self) -> None:
+        if self.on_saved is not None:
+            self.on_saved()
+        self.render()
 
     @staticmethod
     def _plan(preview: XtbPreview) -> None:
@@ -419,7 +463,7 @@ class XtbImportSection:
             f"Zgodne: {len(result.same) - linked}, różne: {len(result.different)}, "
             f"tylko w XTB: {len(result.broker_only)}, tylko w aplikacji: {len(result.mine_only)}, "
             f"powiązane przelewy: {linked}, już uzgodnione: {preview.handled}, "
-            f"nieobsługiwane: {len(preview.unsupported)}."
+            f"do wpisania ręcznie: {len(preview.by_hand)}."
         ).mark("xtb-summary")
         ui.label(
             "„Wszędzie wersja XTB” i „Wszędzie moje” ustawiają wybór od razu w krokach 4–6; w każdym możesz go potem "
@@ -478,7 +522,7 @@ class XtbImportSection:
         if choice is None:
             return
         if choice == NEW:
-            with self.card:
+            with self.box:
                 open_account_dialog(
                     self.engine,
                     None,
@@ -500,7 +544,7 @@ class XtbImportSection:
         if choice is None:
             return
         if choice == NEW:
-            with self.card:
+            with self.box:
                 self.open_instrument(
                     None, query=yahoo_symbol(ticker) or ticker, on_saved=lambda i: self._instrument_created(ticker, i)
                 )
@@ -531,25 +575,3 @@ class XtbImportSection:
             self.on_saved()
         self.done = True
         self.render()
-
-
-@dataclass(frozen=True)
-class Describer:
-    accounts: dict[int, str]
-    instruments: dict[int, str]
-
-    def __call__(self, draft: TransactionDraft) -> str:
-        parts = [format_date(draft.date), self.accounts.get(draft.account_id, "?"), draft.transaction_type.label]
-        if draft.target_account_id is not None:
-            parts[1] += f" → {self.accounts.get(draft.target_account_id, '?')}"
-        if draft.instrument_id is not None:
-            parts.append(self.instruments.get(draft.instrument_id, "?"))
-        if draft.quantity is not None:
-            parts.append(format_quantity(draft.quantity))
-        parts.append(format_pln(draft.actual_amount))
-        if draft.comment:
-            parts.append(draft.comment)
-        return " · ".join(parts)
-
-    def pair(self, pair: Pair) -> list[str]:
-        return [f"Wpisana: {self(pair.mine)}", f"XTB: {self(pair.broker)}"]

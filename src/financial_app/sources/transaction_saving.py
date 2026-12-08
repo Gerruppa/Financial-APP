@@ -119,7 +119,8 @@ def save_corrected(
     """Save ``draft`` (in place of ``edited``) with the fixes chosen for ``shortfalls`` (``save_shortfalls``), all or
     none; returns what was saved for ``draft``, trimmed if so chosen."""
     trimmed, updated, buys = _fixes(shortfalls)
-    own = trimmed or replace(draft, external_id=None)
+    # The corrections are found on the draft without its external id, which marks an XTB operation entered by hand
+    own = replace(trimmed or draft, external_id=draft.external_id)
 
     def write() -> TransactionDraft:
         if edited is None:
