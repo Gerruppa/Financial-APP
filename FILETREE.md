@@ -345,11 +345,13 @@ _Auto-maintained by `/filetree:update`. Content hashes live in the sidecar `FILE
 - `crypto_import.py`: Ustawienia > Import card opening a step-by-step window for Binance, OKX and Trezor CSV exports: Accounts and coins, proposed Deposits, preview and apply.
 - `dashboard.py`: Dashboard tab UI: totals, price status, Account table, exposure, charts, Account treemap and ranking, Investment Goal tile, and the after-tax toggle
 - `deposit_drafts.py`: Dochód stały rows for Term Deposit interest and maturity Drafts: confirm, edit amounts, end or renew a matured deposit
+- `describer.py`: Describes a Transaction or a Reconciliation pair in one line of text for import windows, corrections and undo
 - `dialogs.py`: Draggable dialog support with no backdrop, so the screen behind stays readable; Esc closes the newest
 - `discreet.py`: Discreet mode UI: page script and CSS that blur amounts and charts, plus the header eye toggle remembered in settings.
 - `empty_state.py`: Shared empty-section message: an icon, the reason the section is empty, and an optional action button
 - `faq.md`: FAQ text shown on the Pomoc tab; sections, questions with slugs, and links to tabs
 - `file_delivery.py`: Hands an exported file to the user: a browser download, or a save to Downloads in the native window with a dialog showing its path.
+- `file_picker.py`: Windows folder and file picker buttons for the import windows; native window only
 - `first_rule.py`: Ustawienia step-by-step window for the first Recurring Rule: choose an example, fill in the rule, preview its Drafts, save.
 - `first_run.py`: First-run window for an empty database: five steps with done ticks, opened from the header chip or Ustawienia; Accounts, imports, transactions, instruments.
 - `fund_details.py`: Builds the short fund detail texts (TER, Distribution Policy, domicile) shared by Instrument list and Portfolio
@@ -397,7 +399,7 @@ _Auto-maintained by `/filetree:update`. Content hashes live in the sidecar `FILE
 - `view_scope.py`: View Scope header switcher and breadcrumbs, listing Accounts by value with share and daily change, an Account scope outlined in the accent
 - `visibility.py`: Window Layout of hidden elements, plus the Ustawienia switches and View Profile presets that change it
 - `wizard.py`: Shared step-by-step dialog shell: header "Krok N z M", Wstecz, Zamknij and Dalej buttons, optional tick list of done steps, Dalej held until the step is ready.
-- `xtb_import.py`: Ustawienia XTB import wizard: steps from loading statements through account and ticker matching, reconciliation, covering Deposits to applying.
+- `xtb_import.py`: XTB import wizard window, opened from Ustawienia and Transakcje: matching, reconciliation, operations entered by hand, covering Deposits and applying.
 
 ## src/financial_app/ui/assets/fonts/
 

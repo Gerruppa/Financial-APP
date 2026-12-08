@@ -40,10 +40,12 @@ from financial_app.sources.spreadsheet import NbpLookup
 from financial_app.sources.transaction_saving import checked_save
 from financial_app.sources.yahoo import YahooSource
 from financial_app.ui.accounts import open_account_dialog
+from financial_app.ui.describer import Describer
+from financial_app.ui.file_picker import pick_buttons
 from financial_app.ui.quantity_corrections import HINT, correction_choices, corrections_total
 from financial_app.ui.save_warnings import deposit_choices, deposits_total, show_warnings
 from financial_app.ui.wizard import Wizard, WizardStep
-from financial_app.ui.xtb_import import NEW, Describer
+from financial_app.ui.xtb_import import NEW
 
 OpenInstrument = Callable[..., None]
 # The choices for a wallet's transfer that pairs with none: leave it for a later import, or never add it
@@ -133,8 +135,7 @@ class CryptoImportSection:
     done: bool = False
 
     def build(self) -> None:
-        self.card = ui.card().classes("w-full max-w-4xl")
-        with self.card:
+        with ui.card().classes("w-full max-w-4xl"):
             ui.label("Import z giełdy kryptowalut").classes("text-xl font-bold")
             ui.label(
                 "Binance, OKX i Trezor: okno poprowadzi Cię krok po kroku, od pobrania eksportów po uzupełnienie "
@@ -143,7 +144,13 @@ class CryptoImportSection:
             ui.button("Otwórz kreator importu kryptowalut", icon="currency_bitcoin", on_click=self.open).props(
                 "no-caps"
             ).mark("crypto-open")
-            # Opened from the card, which outlives it; each step in the order of STEPS
+        self.build_window()
+
+    def build_window(self) -> None:
+        """The window alone, for a page with its own button; in an element never redrawn, which its dialogs need."""
+        self.box = ui.element().classes("hidden")
+        with self.box:
+            # Each step in the order of STEPS
             bodies = (self._instructions, self._choose_files, self._choices, self._deposits, self._review)
             self.wizard = Wizard("crypto", [WizardStep(title, body) for title, body in zip(STEPS, bodies, strict=True)])
 
@@ -211,6 +218,7 @@ class CryptoImportSection:
         ui.label("Wskaż plik CSV albo folder z eksportami z Binance, OKX i Trezora (także w podfolderach).").classes(
             "text-sm"
         )
+        pick_buttons("crypto", self.load, ("Eksporty CSV (*.csv)",), self.path)
         path = ui.input("Plik albo folder z eksportami", value=self.path).classes("w-full").mark("crypto-path")
         ui.button("Wczytaj", icon="visibility", on_click=lambda: self.load(path.value)).props("no-caps").mark(
             "crypto-load"
@@ -414,7 +422,7 @@ class CryptoImportSection:
         if choice is None:
             return
         if choice == NEW:
-            with self.card:
+            with self.box:
                 open_account_dialog(
                     self.engine,
                     None,
@@ -436,7 +444,7 @@ class CryptoImportSection:
         if choice is None:
             return
         if choice == NEW:
-            with self.card:
+            with self.box:
                 self.open_instrument(
                     None, query=f"{symbol}-USD", on_saved=lambda i: self._instrument_created(symbol, i)
                 )

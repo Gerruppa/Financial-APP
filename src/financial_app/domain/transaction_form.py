@@ -220,7 +220,9 @@ class FormState:
 class FormPrefill:
     """What a new Transaction's form opens with instead of being empty, e.g. a Recurring Rule's Draft (issue #97): a
     Deposit's, Cost's or Cash Transfer's amount, currency and target Account, or a Buy's Instrument with its quantity
-    and price left to type, or a Buy of a bond type (``bond_type``) in the bond mode."""
+    and price left to type, or a Buy of a bond type (``bond_type``) in the bond mode, or a Dividend's amounts, a foreign
+    one's with the PLN the broker credited (``charged``) and the rate that gives, for an Account without an FX
+    Conversion Fee."""
 
     account_id: int
     kind: TransactionType
@@ -231,6 +233,10 @@ class FormPrefill:
     comment: str = ""
     target_id: int | None = None
     bond_type: BondType | None = None
+    gross: str = ""
+    withholding_tax: str = ""
+    charged: str = ""
+    fx_rate: str = ""
 
 
 @dataclass(frozen=True)
@@ -367,13 +373,23 @@ class TransactionForm:
                 account_id=prefill.account_id,
                 kind=prefill.kind,
                 day=format_date(prefill.day),
-                texts=FormTexts(amount=prefill.amount, comment=prefill.comment),
+                texts=FormTexts(
+                    amount=prefill.amount,
+                    comment=prefill.comment,
+                    gross=prefill.gross,
+                    withholding_tax=prefill.withholding_tax,
+                    charged=prefill.charged,
+                    fx_rate=prefill.fx_rate,
+                ),
                 target_id=prefill.target_id,
                 instrument_id=prefill.instrument_id,
                 # A rule buying a Bond Series buys the Series its type and the day give
                 bond_mode=bond_type is not None,
                 bond_type=bond_type or BondType.EDO,
                 cash_currency=prefill.cash_currency,
+                # The broker credited PLN, whatever other cash the Account holds
+                paid_from=PLN if prefill.charged else None,
+                convert=prefill.charged != "",
             )
         edited = self.edited
         account_id = edited.account_id if edited else next(iter(self.accounts))

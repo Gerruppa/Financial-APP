@@ -303,3 +303,29 @@ def test_deposits_are_proposed_where_the_statement_takes_the_cash_below_zero(
     covering = [t for t in list_transactions(engine) if t.comment == COVERING_COMMENT]
     assert [(t.date, t.actual_amount) for t in covering] == [(date(2026, 7, 30), Decimal(5000))]
     assert preview_xtb(engine, statements, FixedNbp(), XtbDecisions()).deposits == {}
+
+
+def test_an_operation_to_enter_by_hand_blocks_nothing_and_can_be_skipped(
+    engine: Engine, ike: int, tmp_path: Path
+) -> None:
+    # XTB's ZIP unpacks into a folder within a folder
+    (tmp_path / "export" / "1").mkdir(parents=True)
+    write_statement(
+        tmp_path / "export" / "1" / "IKE.xlsx",
+        IKE_NUMBER,
+        [
+            op("Deposit", datetime(2026, 10, 8, 8), 100.0, "100"),
+            op("Sec Fee", datetime(2026, 10, 9, 8), -1.5, "101", "fee"),
+        ],
+    )
+    statements = read_statements(tmp_path / "export")
+
+    applied = apply_xtb(engine, statements, FixedNbp(), XtbDecisions(), TODAY)
+    [fee] = applied.by_hand
+    assert (fee.prefill.account_id, fee.prefill.kind, fee.prefill.amount) == (ike, TransactionType.COST, "1,50")
+    assert len(list_transactions(engine)) == 1
+
+    # Left undecided it is offered again, skipped it is not
+    assert preview_xtb(engine, statements, FixedNbp(), XtbDecisions()).by_hand == [fee]
+    apply_xtb(engine, statements, FixedNbp(), XtbDecisions(choices={fee.key: Choice.MINE}), TODAY)
+    assert preview_xtb(engine, statements, FixedNbp(), XtbDecisions()).by_hand == []

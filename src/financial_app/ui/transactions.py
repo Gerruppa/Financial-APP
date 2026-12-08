@@ -45,12 +45,14 @@ from financial_app.persistence.transactions import list_transactions
 from financial_app.sources.export import FileFormat, export_transactions
 from financial_app.sources.nbp import NbpRates
 from financial_app.ui.changes import Change
+from financial_app.ui.crypto_import import CryptoImportSection
 from financial_app.ui.file_delivery import deliver_file
 from financial_app.ui.page_header import page_header
 from financial_app.ui.recurring_drafts import prefill_of, recurring_drafts_list
 from financial_app.ui.theme import gain_or_loss
 from financial_app.ui.transaction_dialog import open_transaction_dialog
 from financial_app.ui.view_scope import ViewScope, breadcrumbs
+from financial_app.ui.xtb_import import OpenInstrument, XtbImportSection
 
 # Typ is wide enough for "Dywidenda / odsetki" on one line
 COLUMNS = "grid-template-columns: 7rem minmax(8rem, 1fr) 9rem minmax(9rem, 1fr) 9rem minmax(8rem, 2fr)"
@@ -74,7 +76,8 @@ class TransactionsPage:
     """The Transakcje tab; clicking a Transaction opens it for editing or deleting. In an Account's View Scope it lists
     only that Account's Transactions, Cash and Security Transfers to it included. Each column header sorts the list and
     filters it (L-27); the export buttons export what is listed. Above it, the Recurring Rules' Drafts of the
-    View Scope wait to be confirmed (issue #97). ``publish`` tells the window what a save here changed."""
+    View Scope wait to be confirmed (issue #97). ``publish`` tells the window what a save here changed. "Importuj" opens
+    the import windows of Ustawienia > Import; ``open_instrument`` is their Instrument dialog."""
 
     # The changes it redraws on (ui/changes.py)
     CHANGES = frozenset({Change.TRANSACTIONS, Change.SCOPE, Change.RECURRING_RULES})
@@ -83,6 +86,7 @@ class TransactionsPage:
     rates: NbpRates
     scope: ViewScope
     publish: Callable[..., None]
+    open_instrument: OpenInstrument
     filters: TransactionFilter = NO_FILTER
     sort: Sort = NEWEST_FIRST
     _headers: dict[Column, _ColumnHeader] = field(init=False, default_factory=dict)
@@ -95,7 +99,16 @@ class TransactionsPage:
         self.rows.refresh()
 
     def build(self) -> None:
+        # Drawn with the page, outside its redrawn lists, so an import's save leaves its window open
+        xtb = XtbImportSection(self.engine, self.rates, self.open_instrument, on_saved=self.saved)
+        crypto = CryptoImportSection(self.engine, self.rates, self.open_instrument, on_saved=self.saved)
+        xtb.build_window()
+        crypto.build_window()
         with page_header("Transakcje"):
+            with ui.dropdown_button("Importuj", icon="upload_file", auto_close=True).props("outline no-caps") as menu:
+                ui.item("Z XTB", on_click=xtb.open).mark("import-xtb")
+                ui.item("Z giełdy kryptowalut", on_click=crypto.open).mark("import-crypto")
+            menu.mark("transactions-import")
             ui.button("Eksportuj CSV", icon="download", on_click=lambda: self.export("csv")).props("outline")
             ui.button("Eksportuj XLSX", icon="download", on_click=lambda: self.export("xlsx")).props("outline")
         self.recurring()

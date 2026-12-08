@@ -172,7 +172,15 @@ def build_shell(
     dashboard_page = DashboardPage(engine, rates, scope, period, lambda: shared.days, layout, planned)
     strategy_page = StrategyPage(engine, rates, scope, planned)
     results_page = ResultsPage(engine, rates, scope, period, lambda: shared.days)
-    transactions_page = TransactionsPage(engine, rates, scope, events.publish)
+
+    def instruments_changed() -> None:
+        # A class or Multi-asset Split changed in Ustawienia moves value between the Asset Classes
+        events.publish(Change.INSTRUMENTS)
+
+    # The Instrument dialog of Ustawienia > Instrumenty, opened by the header search's Instrument Card (issue #175) and
+    # the imports in Transakcje
+    card_instruments = InstrumentsSection(engine, search, sources, on_changed=instruments_changed)
+    transactions_page = TransactionsPage(engine, rates, scope, events.publish, card_instruments.open_dialog)
     portfolio_page = PortfolioPage(engine, rates, scope)
     settings_section = SettingsSection()
 
@@ -251,10 +259,6 @@ def build_shell(
     def transactions_changed() -> None:
         events.publish(Change.TRANSACTIONS)
 
-    def instruments_changed() -> None:
-        # A class or Multi-asset Split changed in Ustawienia moves value between the Asset Classes
-        events.publish(Change.INSTRUMENTS)
-
     scope.on_change(lambda: events.publish(Change.SCOPE))
 
     def account_deleted(account_id: int) -> None:
@@ -313,8 +317,6 @@ def build_shell(
     # A new Theme restyles the whole window, its charts drawn on canvas too, so the window is built again in it
     theme.on_change(ui.navigate.reload)
 
-    # The header search's Instrument Card opens the Instrument dialog of Ustawienia > Instrumenty (issue #175)
-    card_instruments = InstrumentsSection(engine, search, sources, on_changed=instruments_changed)
     card = CardContext(
         engine,
         rates,

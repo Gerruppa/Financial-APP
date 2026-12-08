@@ -30,7 +30,8 @@ class Wizard:
         self.steps = tuple(steps)
         self.step = 1
         self.next_button: ui.button | None = None
-        self.dialog = ui.dialog()
+        # A window opened over this one, e.g. the Instrument dialog, could not be typed in: Quasar takes the focus back
+        self.dialog = ui.dialog().props("allow-focus-outside")
         with self.dialog, ui.card().classes(f"{width} max-w-full").mark(f"{prefix}-wizard"):
             self.body = ui.column().classes("w-full gap-2")
 

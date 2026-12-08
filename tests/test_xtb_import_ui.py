@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from nicegui import ui
+from nicegui import app, ui
 from nicegui.testing import User, user_simulation
 from sqlalchemy import Engine
 
@@ -259,3 +259,69 @@ async def test_a_sale_above_what_was_bought_waits_for_its_correction(
     await user.should_see("Uzgodniono z XTB")
     sale = next(t for t in list_transactions(engine) if t.transaction_type is TransactionType.SELL)
     assert (sale.quantity, sale.actual_amount) == (Decimal(7), Decimal("1050.00"))
+
+
+THALES = [
+    op("Deposit", datetime(2026, 10, 8, 8), 100.0, "100"),
+    op("Withholding tax", datetime(2026, 10, 9, 11), -2.5, "202", "HO.FR EUR WHT 25%", "HO.FR", "Thales"),
+    op("Dividend", datetime(2026, 10, 9, 11), 10.0, "201", "HO.FR EUR 1.05/ SHR", "HO.FR", "Thales"),
+]
+
+
+@pytest.mark.parametrize("fee", [None, Decimal("0.5")])
+async def test_a_foreign_dividend_is_entered_from_the_window_opened_in_transakcje(
+    engine: Engine, user: User, tmp_path: Path, fee: Decimal | None
+) -> None:
+    account = add_account(engine, AccountDraft("IKE", "XTB", AccountType.IKE, ("PLN",), fx_conversion_fee_percent=fee))
+    thales = add_instrument(engine, InstrumentDraft("HO", list_asset_classes(engine)[0].id, "EUR"))
+    path = write_statement(tmp_path / "IKE.xlsx", IKE_NUMBER, THALES)
+
+    await user.open("/transakcje")
+    user.find(marker="import-xtb").click()
+    user.find(marker="xtb-next").click()
+    user.find(marker="xtb-path").type(str(path))
+    user.find(marker="xtb-load").click()
+    await user.should_see(marker="xtb-step-3")
+    forward(user, 5)
+    await user.should_see(marker="xtb-step-8")
+    assert user.find(marker="xtb-apply", kind=ui.button).elements.pop().enabled  # the Dividend blocks nothing
+
+    user.find(marker="xtb-enter-xtb-201").click()
+    user.find("Zapisz").click()
+    await user.should_not_see(marker="xtb-by-hand")
+    await user.should_see(marker="xtb-step-8")  # the window stays open as the list behind it redraws
+    [dividend] = list_transactions(engine)
+    assert (dividend.account_id, dividend.instrument_id, dividend.date) == (account.id, thales.id, date(2026, 10, 9))
+    # 10 zł and 2,50 zł at the NBP Rate of 3,70, and exactly the PLN XTB credited
+    assert (dividend.gross, dividend.withholding_tax) == (Decimal("2.70"), Decimal("0.68"))
+    assert (dividend.actual_amount, dividend.fx_conversion_fee_percent) == (Decimal("7.50"), fee)
+    assert (dividend.origin, dividend.external_id) == (Origin.BROKER, "xtb-201")
+
+    user.find(marker="xtb-apply").click()
+    await user.should_see(marker="xtb-done")
+    assert len(list_transactions(engine)) == 2
+
+
+async def test_the_folder_is_picked_in_the_native_window(
+    engine: Engine, user: User, statement: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Window:
+        picked: tuple[str, ...] | None = None
+
+        async def create_file_dialog(self, kind: int, **_: object) -> tuple[str, ...] | None:
+            return self.picked
+
+        def signal_server_shutdown(self) -> None:
+            pass
+
+    window = Window()
+    monkeypatch.setattr(app.native, "main_window", window)
+    user.find(marker="settings-section-import").click()
+    user.find(marker="xtb-open").click()
+    user.find(marker="xtb-next").click()
+
+    user.find(marker="xtb-pick-folder").click()  # cancelled
+    await user.should_see(marker="xtb-step-2")
+    window.picked = (str(statement.parent),)
+    user.find(marker="xtb-pick-folder").click()
+    await user.should_see(marker="xtb-step-3")

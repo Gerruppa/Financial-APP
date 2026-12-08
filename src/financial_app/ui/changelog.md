@@ -2,7 +2,12 @@
 
 ## Nieopublikowane
 
+### Nowe funkcje
+- Import z XTB i z giełdy kryptowalut otworzysz też w Transakcjach, przyciskiem „Importuj”, a pliki wskażesz w oknie Windows („Wybierz folder” albo „Wybierz plik”) zamiast wpisywać ścieżkę. Import z XTB znajdzie też zestawienia w podfolderze, np. po rozpakowaniu archiwum ZIP.
+
 ### Poprawki
+- Dywidenda z instrumentu w walucie obcej nie blokuje już importu z XTB: „Dodaj ręcznie” otwiera wypełnione okno transakcji, a „Pomiń” ją pomija. Tak samo dodasz operacje, których import nie obsługuje.
+- W oknach otwieranych z kreatora importu, np. „+ Nowy instrument…”, można znowu pisać: kreator nie zabiera im już kursora.
 - Dane obligacji z MF i GUS pobierają się także na świeżo zainstalowanym Windowsie, który nie zna jeszcze certyfikatu tych stron, a gdy strona ma certyfikat, któremu Windows nie ufa, komunikat mówi o certyfikacie zamiast o połączeniu z internetem.
 
 ## 1.6.0 — 2026-11-01
