@@ -1,6 +1,6 @@
 # Historia zmian
 
-## Nieopublikowane
+## 1.7.0 — 2026-12-08
 
 ### Nowe funkcje
 - Import z XTB i z giełdy kryptowalut otworzysz też w Transakcjach, przyciskiem „Importuj”, a pliki wskażesz w oknie Windows („Wybierz folder” albo „Wybierz plik”) zamiast wpisywać ścieżkę. Import z XTB znajdzie też zestawienia w podfolderze, np. po rozpakowaniu archiwum ZIP.
